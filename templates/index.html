@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YOLO Object Detection</title>
+    <!-- Link to external CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <!-- Font Awesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+</head>
+<body>
+    <div class="container">
+        <h1><i class="fas fa-robot" style="margin-right: 10px;"></i>YOLO Object Detection</h1>
+
+        <!-- Validation Metrics -->
+        <div class="metrics-container">
+            <div class="metric-card">
+                <div class="metric-label">Precision</div>
+                <div class="metric-value">{{ metrics.precision }}<small>%</small></div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-label">Recall</div>
+                <div class="metric-value">{{ metrics.recall }}<small>%</small></div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-label">mAP@50</div>
+                <div class="metric-value">{{ metrics.mAP50 }}<small>%</small></div>
+            </div>
+        </div>
+
+        <!-- Upload Area -->
+        <div class="upload-area" id="uploadArea">
+            <i class="fas fa-cloud-upload-alt"></i>
+            <p>Drag & drop or <span>browse</span> an image</p>
+            <input type="file" id="imageInput" accept="image/*">
+        </div>
+
+        <!-- Image Preview -->
+        <div class="preview-section" id="previewSection">
+            <div class="preview-title">
+                <i class="fas fa-image" style="margin-right: 5px;"></i> Selected Image
+            </div>
+            <div class="image-preview">
+                <img id="previewImage" src="#" alt="Preview">
+            </div>
+        </div>
+
+        <!-- Detect Button -->
+        <button class="detect-btn" id="detectBtn" disabled>
+            <i class="fas fa-search" style="margin-right: 8px;"></i> Detect Objects
+        </button>
+
+        <!-- Results Section -->
+        <div class="results-section" id="resultsSection">
+            <div class="results-title">
+                <i class="fas fa-clipboard-list"></i> Detection Results
+            </div>
+            <div id="resultsContent">
+                <div class="no-detections">No image analyzed yet</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- JavaScript -->
+    <script>
+        // DOM Elements
+        const uploadArea = document.getElementById('uploadArea');
+        const imageInput = document.getElementById('imageInput');
+        const previewSection = document.getElementById('previewSection');
+        const previewImage = document.getElementById('previewImage');
+        const detectBtn = document.getElementById('detectBtn');
+        const resultsContent = document.getElementById('resultsContent');
+
+        let selectedFile = null;
+
+        // Trigger file input when upload area is clicked
+        uploadArea.addEventListener('click', () => {
+            imageInput.click();
+        });
+
+        // Handle file selection via input
+        imageInput.addEventListener('change', handleFileSelect);
+
+        // Handle drag & drop
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.style.borderColor = '#667eea';
+            uploadArea.style.background = '#fafbff';
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.style.borderColor = '#cbd5e0';
+            uploadArea.style.background = '#f7fafc';
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.style.borderColor = '#cbd5e0';
+            uploadArea.style.background = '#f7fafc';
+            
+            const file = e.dataTransfer.files[0];
+            if (file && file.type.startsWith('image/')) {
+                imageInput.files = e.dataTransfer.files;
+                handleFileSelect({ target: { files: [file] } });
+            } else {
+                alert('Please drop an image file.');
+            }
+        });
+
+        // Handle file selection (from input or drop)
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (file) {
+                selectedFile = file;
+                
+                // Show preview
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    previewImage.src = e.target.result;
+                    previewSection.classList.add('show');
+                    detectBtn.disabled = false;
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        // Detect button click
+        detectBtn.addEventListener('click', async () => {
+            if (!selectedFile) return;
+
+            // Disable button and show loading
+            detectBtn.disabled = true;
+            detectBtn.innerHTML = '<span class="loading"></span> Detecting...';
+
+            // Clear previous results
+            resultsContent.innerHTML = '<div class="no-detections"><span class="loading"></span> Analyzing...</div>';
+
+            // Prepare form data
+            const formData = new FormData();
+            formData.append('image', selectedFile);
+
+            try {
+                const response = await fetch('/predict', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    throw new Error('Network response was not ok');
+                }
+
+                const data = await response.json();
+                displayResults(data.detections);
+            } catch (error) {
+                resultsContent.innerHTML = `<div class="no-detections" style="color: #e53e3e;">
+                    <i class="fas fa-exclamation-triangle"></i> Error: ${error.message}
+                </div>`;
+            } finally {
+                // Re-enable button
+                detectBtn.disabled = false;
+                detectBtn.innerHTML = '<i class="fas fa-search" style="margin-right: 8px;"></i> Detect Objects';
+            }
+        });
+
+        // Display detection results
+        function displayResults(detections) {
+            if (!detections || detections.length === 0) {
+                resultsContent.innerHTML = '<div class="no-detections">No objects detected</div>';
+                return;
+            }
+
+            const list = document.createElement('ul');
+            list.className = 'detection-list';
+
+            detections.forEach(det => {
+                const item = document.createElement('li');
+                item.className = 'detection-item';
+                item.innerHTML = `
+                    <span class="object-name">${det.object}</span>
+                    <span class="confidence">${(det.confidence * 100).toFixed(1)}%</span>
+                `;
+                list.appendChild(item);
+            });
+
+            resultsContent.innerHTML = '';
+            resultsContent.appendChild(list);
+        }
+    </script>
+</body>
+</html>
